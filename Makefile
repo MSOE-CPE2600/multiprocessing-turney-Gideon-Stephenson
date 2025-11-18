@@ -1,21 +1,27 @@
 CC=gcc
 CFLAGS=-c -Wall -g
 LDFLAGS=-ljpeg
-SOURCES= mandel.c jpegrw.c 
+
+SOURCES=mandel.c jpegrw.c
 OBJECTS=$(SOURCES:.c=.o)
 EXECUTABLE=mandel
 
-all: $(SOURCES) $(EXECUTABLE) 
+DRIVER_SRC=mandelMovie.c
+DRIVER_EXEC=mandelMovie
 
-# pull in dependency info for *existing* .o files
--include $(OBJECTS:.o=.d)
+all: $(EXECUTABLE) $(DRIVER_EXEC)
 
 $(EXECUTABLE): $(OBJECTS)
 	$(CC) $(OBJECTS) $(LDFLAGS) -o $@
 
-.c.o: 
+$(DRIVER_EXEC): $(DRIVER_SRC)
+	$(CC) $(DRIVER_SRC) -o $@
+
+.c.o:
 	$(CC) $(CFLAGS) $< -o $@
 	$(CC) -MM $< > $*.d
 
+-include $(OBJECTS:.o=.d)
+
 clean:
-	rm -rf $(OBJECTS) $(EXECUTABLE) *.d
+	rm -rf $(OBJECTS) $(EXECUTABLE) $(DRIVER_EXEC) *.d
