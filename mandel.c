@@ -10,13 +10,23 @@
 #include <stdio.h>
 #include <unistd.h>
 #include "jpegrw.h"
+#include <pthread.h>
 
 // local routines
 static int iteration_to_color( int i, int max );
 static int iterations_at_point( double x, double y, int max );
 static void compute_image( imgRawImage *img, double xmin, double xmax,
-									double ymin, double ymax, int max );
+									double ymin, double ymax, int max, int threads);
+static void* compute_chunk(void* arg);
 static void show_help();
+
+typedef struct {
+	imgRawImage* img;
+    double xmin, xmax, ymin, ymax;
+    int max;
+    int startRow;
+    int endRow;
+} ThreadData;
 
 
 int main( int argc, char *argv[] )
@@ -30,6 +40,7 @@ int main( int argc, char *argv[] )
 	double ycenter = 0;
 	double xscale = 4;
 	double yscale = 0; // calc later
+	int threads = 1;
 	int    image_width = 1000;
 	int    image_height = 1000;
 	int    max = 1000;
@@ -37,7 +48,7 @@ int main( int argc, char *argv[] )
 	// For each command line argument given,
 	// override the appropriate configuration value.
 
-	while((c = getopt(argc,argv,"x:y:s:W:H:m:o:h"))!=-1) {
+	while((c = getopt(argc,argv,"x:y:s:t:W:H:m:o:h"))!=-1) {
 		switch(c) 
 		{
 			case 'x':
@@ -49,6 +60,9 @@ int main( int argc, char *argv[] )
 			case 's':
 				xscale = atof(optarg);
 				break;
+			case 't':
+                threads = atof(optarg);
+                break;
 			case 'W':
 				image_width = atoi(optarg);
 				break;
@@ -81,7 +95,7 @@ int main( int argc, char *argv[] )
 	setImageCOLOR(img,0);
 
 	// Compute the Mandelbrot image
-	compute_image(img,xcenter-xscale/2,xcenter+xscale/2,ycenter-yscale/2,ycenter+yscale/2,max);
+	compute_image(img,xcenter-xscale/2,xcenter+xscale/2,ycenter-yscale/2,ycenter+yscale/2,max, threads);
 
 	// Save the image in the stated file.
 	storeJpegImageFile(img,outfile);
@@ -126,30 +140,61 @@ Compute an entire Mandelbrot image, writing each point to the given bitmap.
 Scale the image to the range (xmin-xmax,ymin-ymax), limiting iterations to "max"
 */
 
-void compute_image(imgRawImage* img, double xmin, double xmax, double ymin, double ymax, int max )
+void compute_image(imgRawImage* img, double xmin, double xmax, double ymin, double ymax, int max, int threads )
 {
-	int i,j;
+	if(threads < 1){
+		threads = 1;
+	}
 
-	int width = img->width;
+	pthread_t tid[threads];
+	ThreadData tdata[threads];
+
 	int height = img->height;
+	int rowsPerThread = height / threads;
+
+	for(int i = 0; i < threads; ++i){
+		tdata[i].img  = img;
+        tdata[i].xmin = xmin;
+        tdata[i].xmax = xmax;
+        tdata[i].ymin = ymin;
+        tdata[i].ymax = ymax;
+        tdata[i].max  = max;
+
+		tdata[i].startRow = i * rowsPerThread;
+		tdata[i].endRow = (i == rowsPerThread - 1) ? height : (i + 1) * rowsPerThread;
+
+		pthread_create(&tid[i], NULL, compute_chunk, &tdata[i]);
+	}
+
+	for(int i = 0; i < threads; ++i){
+		pthread_join(tid[i], NULL);
+	}
+}
+
+void* compute_chunk(void* arg){
+	ThreadData* data = (ThreadData*) arg;
+
+	int width = data->img->width;
+	int height = data->img->height;
 
 	// For every pixel in the image...
 
-	for(j=0;j<height;j++) {
+	for(int j=data->startRow;j<data->endRow;j++) {
 
-		for(i=0;i<width;i++) {
+		for(int i=0;i<width;i++) {
 
 			// Determine the point in x,y space for that pixel.
-			double x = xmin + i*(xmax-xmin)/width;
-			double y = ymin + j*(ymax-ymin)/height;
+			double x = data->xmin + i*(data->xmax - data->xmin)/width;
+			double y = data->ymin + j*(data->ymax - data->ymin)/height;
 
 			// Compute the iterations at that point.
-			int iters = iterations_at_point(x,y,max);
+			int iters = iterations_at_point(x,y,data->max);
 
 			// Set the pixel in the bitmap.
-			setPixelCOLOR(img,i,j,iteration_to_color(iters,max));
+			setPixelCOLOR(data->img,i,j,iteration_to_color(iters, data->max));
 		}
 	}
+	return NULL;
 }
 
 

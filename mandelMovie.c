@@ -13,14 +13,18 @@ static void show_help();
 
 int main(int argc, char *argv[]){
     int forks = 1;
+    int threads = 1;
     char c;
 
-    while((c = getopt(argc,argv,"n:h"))!=-1) {
+    while((c = getopt(argc,argv,"n:t:h"))!=-1) {
 		switch(c) 
 		{
 			case 'n':
 				forks = atof(optarg);
 				break;
+            case 't':
+                threads = atof(optarg);
+                break;
 			case 'h':
 				show_help();
 				exit(1);
@@ -31,28 +35,32 @@ int main(int argc, char *argv[]){
     int running = 0;
 
     for(int i = 0; i < 50; ++i){
-        while(running >= forks){
-            wait(NULL);
-            running--;
+        if(running < forks){
+            pid_t pid = fork();
+            if(pid == 0){
+                char scaleStr[10];
+                sprintf(scaleStr, "%f", i * 0.1);
+
+                char threadsStr[10];
+                sprintf(threadsStr, "%d", threads);
+
+                char filename[64];
+                sprintf(filename, "mandel%d.jpg", i);
+
+                char *args[] = {"./mandel", "-s", scaleStr, "-o", filename, "-t", threadsStr,  NULL};
+
+                execv("./mandel", args);
+                exit(1);
+            } else if(pid > 0){
+                running++;
+            }
         }
-        double scale = i * 0.1;
 
-        pid_t pid = fork();
-        if(pid == 0){
-            char scaleStr[10];
-            sprintf(scaleStr, "%f", scale);
-
-            char filename[64];
-            sprintf(filename, "mandel%02d.jpg", i);
-
-            char *args[] = {"./mandel", "-s", scaleStr, "-o", filename, NULL};
-
-            execv("./mandel", args);
-            exit(1);
-        } else if(pid > 0){
-            running++;
-        } else {
-            exit(1);
+        if(running == forks){
+            while(running > 0){
+                wait(NULL);
+                running--;
+            }
         }
     }
 
@@ -64,5 +72,5 @@ int main(int argc, char *argv[]){
 }
 
 void show_help(){
-    printf("Enter -h for help or -n followed by a number 1-50 for child processes. Defaults at 1.\n");
+    printf("Enter -h for help or -n followed by a number 1-50 for child processes or -t followed by a number 1-20 for threds. Default at 1.\n");
 }
